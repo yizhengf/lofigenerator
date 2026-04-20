@@ -1,0 +1,35 @@
+.DS_Store
+
+# Local environment files
+.env
+*.env.local
+backend/.env
+frontend/.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+backend/.venv/
+
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+.next/
+.next*/
+frontend/.next/
+frontend/.next*/
+
+# Local databases and generated media
+*.db
+backend/app.db
+backend/storage/
+
+# Logs and temp artifacts
+*.log
+tmp/
+temp/
+
+# Local tooling artifacts
+.playwright-cli/
