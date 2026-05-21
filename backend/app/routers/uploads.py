@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/v1/uploads", tags=["uploads"])
 @router.post("/audio", response_model=UploadAudioResponse)
 def upload_audio(files: List[UploadFile] = File(...), db: Session = Depends(get_db)):
     if not files:
-        raise HTTPException(status_code=400, detail="請至少上傳一個音訊檔案")
+        raise HTTPException(status_code=400, detail="请至少上传一个音频文件")
     assets = [save_upload(db, upload_file, "audio") for upload_file in files]
     return UploadAudioResponse(assets=[serialize_asset(asset) for asset in assets])
 

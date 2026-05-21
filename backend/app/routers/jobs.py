@@ -13,10 +13,12 @@ from app.models import Asset, GenerationJob, JobAudioAsset, JobEvent, YouTubeAcc
 from app.routers.assets import serialize_asset
 from app.schemas import (
     DeleteResponse,
+    JobActionsRead,
     JobCreateRequest,
     JobDetailRead,
     JobEventRead,
     JobRead,
+    JobStateRead,
     RetryResponse,
     YouTubePublicationRead,
     YoutubePublishRequest,
@@ -67,6 +69,89 @@ def _serialize_youtube_publication(publication: Optional[YouTubePublication]) ->
     )
 
 
+def _run_status_label(status: str) -> str:
+    return {
+        "queued": "排队中",
+        "retry_requested": "等待重试",
+        "running": "处理中",
+        "completed": "已完成",
+        "failed": "失败",
+    }.get(status, status)
+
+
+def _stage_label(stage: Optional[str]) -> str:
+    return {
+        "queued": "等待后台处理",
+        "preparing_audio": "整理与拼接音频",
+        "preparing_video_source": "整理本地短片",
+        "submitting_video_generation": "提交视频生成",
+        "waiting_video_generation": "等待模型返回片段",
+        "downloading_generated_clip": "下载生成片段",
+        "merging_audio_video": "合成长视频",
+        "completed": "最终视频已生成",
+        "failed": "处理失败",
+    }.get(stage or "", stage or "等待处理")
+
+
+def _publish_status_label(status: str) -> str:
+    return {
+        "idle": "未发布",
+        "queued": "等待发布",
+        "uploading": "上传中",
+        "processing": "YouTube 处理中",
+        "retry_requested": "等待重试",
+        "published": "已发布",
+        "failed": "发布失败",
+    }.get(status, status)
+
+
+def _get_publish_status(job: GenerationJob) -> str:
+    return job.youtube_publication.status if job.youtube_publication else "idle"
+
+
+def _can_delete_job(job: GenerationJob) -> bool:
+    publication_status = _get_publish_status(job)
+    if publication_status in {"queued", "uploading", "processing", "retry_requested"}:
+        return False
+    return job.status in {"completed", "failed"}
+
+
+def _serialize_job_state(job: GenerationJob) -> JobStateRead:
+    publish_status = _get_publish_status(job)
+    latest_error = None
+    if job.youtube_publication and job.youtube_publication.error_message:
+        latest_error = job.youtube_publication.error_message
+    elif job.error_message:
+        latest_error = job.error_message
+
+    return JobStateRead(
+        run_status=job.status,
+        run_label=_run_status_label(job.status),
+        run_step=_stage_label(job.stage),
+        publish_status=publish_status,
+        publish_label=_publish_status_label(publish_status),
+        latest_error=latest_error,
+        has_output=job.final_video_asset is not None,
+        is_active=job.status in {"queued", "retry_requested", "running"}
+        or publish_status in {"queued", "uploading", "processing", "retry_requested"},
+    )
+
+
+def _serialize_job_actions(job: GenerationJob) -> JobActionsRead:
+    publish_status = _get_publish_status(job)
+    publish_active = publish_status in {"queued", "uploading", "processing", "retry_requested"}
+    publish_locked = publish_status in {"queued", "uploading", "processing", "retry_requested", "published"}
+    has_finalize_inputs = job.soundtrack_asset is not None and job.clip_asset is not None
+
+    return JobActionsRead(
+        retry_generation=job.status == "failed",
+        rerun_finalize=has_finalize_inputs and not publish_locked and job.status in {"completed", "failed"},
+        retry_publish=job.final_video_asset is not None and publish_status == "failed",
+        publish_to_youtube=job.final_video_asset is not None and not publish_locked,
+        delete=_can_delete_job(job),
+    )
+
+
 def serialize_job(job: GenerationJob, include_events: bool = False) -> Union[JobRead, JobDetailRead]:
     audio_assets = [serialize_asset(link.asset) for link in sorted(job.audio_assets, key=lambda item: item.position)]
     payload = {
@@ -94,6 +179,8 @@ def serialize_job(job: GenerationJob, include_events: bool = False) -> Union[Job
         "clip_asset": serialize_asset(job.clip_asset) if job.clip_asset else None,
         "final_video_asset": serialize_asset(job.final_video_asset) if job.final_video_asset else None,
         "youtube_publication": _serialize_youtube_publication(job.youtube_publication),
+        "state": _serialize_job_state(job),
+        "actions": _serialize_job_actions(job),
     }
     if include_events:
         payload["events"] = _serialize_job_events(job.events)
@@ -208,7 +295,7 @@ def create_job(payload: JobCreateRequest, db: Session = Depends(get_db)):
         stage="queued",
         provider=model.provider if model else "local",
         video_model_key=model.key if model else "uploaded_local_video",
-        prompt=(payload.prompt or "").strip() or "使用者上传本地短片，直接延展成长视频。",
+        prompt=(payload.prompt or "").strip() or "用户上传本地短片，直接延展成长视频。",
         aspect_ratio=payload.aspect_ratio,
         audio_loop_count=payload.audio_loop_count,
         image_asset_id=image_asset.id,
@@ -228,7 +315,7 @@ def create_job(payload: JobCreateRequest, db: Session = Depends(get_db)):
         db,
         job,
         "queued",
-        "任务已建立，等待后台处理。",
+        "任务已创建，等待后台处理。",
         payload={
             "input_mode": payload.input_mode,
             "video_model_key": payload.video_model_key or "uploaded_local_video",
@@ -260,16 +347,79 @@ def retry_job(job_id: int, db: Session = Depends(get_db)):
     job = db.query(GenerationJob).filter(GenerationJob.id == job_id).first()
     if job is None:
         raise HTTPException(status_code=404, detail="找不到任务")
+    if job.status not in {"failed"}:
+        raise HTTPException(status_code=409, detail="只有失败的任务可以重新执行")
     job.status = "retry_requested"
-    job.stage = "queued"
+    if job.soundtrack_asset_id and job.clip_asset_id:
+        job.stage = "merging_audio_video"
+    elif job.soundtrack_asset_id:
+        job.stage = "preparing_video_source" if job.input_mode == "uploaded_video" else "submitting_video_generation"
+    else:
+        job.stage = "queued"
     job.error_message = None
     job.completed_at = None
     job.updated_at = datetime.utcnow()
     db.add(job)
     db.commit()
     db.refresh(job)
-    append_event(db, job, "queued", "任务已加入重试队列。")
+    append_event(db, job, "queued", "任务已加入恢复队列，系统会从可复用的阶段继续处理。")
     return RetryResponse(job_id=job.id, message="已重新加入处理队列")
+
+
+@router.post("/{job_id}/rerun-finalize", response_model=RetryResponse)
+def rerun_finalize(job_id: int, db: Session = Depends(get_db)):
+    job = db.query(GenerationJob).filter(GenerationJob.id == job_id).first()
+    if job is None:
+        raise HTTPException(status_code=404, detail="找不到任务")
+    if job.soundtrack_asset is None or job.clip_asset is None:
+        raise HTTPException(status_code=409, detail="缺少可复用的音频或短片片段，无法直接重新合成长视频")
+    if job.youtube_publication and job.youtube_publication.status in {"queued", "uploading", "processing", "retry_requested", "published"}:
+        raise HTTPException(status_code=409, detail="当前任务已进入 YouTube 发布流程，不能重建最终视频")
+
+    previous_final_asset = job.final_video_asset
+    job.final_video_asset_id = None
+    job.status = "retry_requested"
+    job.stage = "merging_audio_video"
+    job.error_message = None
+    job.completed_at = None
+    job.updated_at = datetime.utcnow()
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    _cleanup_asset_if_unused(db, previous_final_asset)
+    append_event(db, job, "merging_audio_video", "已请求重新合成长视频，将复用现有音频与短片片段。")
+    return RetryResponse(job_id=job.id, message="已加入最终合成队列")
+
+
+@router.post("/{job_id}/retry-publish", response_model=RetryResponse)
+def retry_publish(job_id: int, db: Session = Depends(get_db)):
+    job = db.query(GenerationJob).filter(GenerationJob.id == job_id).first()
+    if job is None:
+        raise HTTPException(status_code=404, detail="找不到任务")
+    publication = job.youtube_publication
+    if publication is None:
+        raise HTTPException(status_code=404, detail="这个任务还没有 YouTube 发布记录")
+    if job.final_video_asset is None:
+        raise HTTPException(status_code=409, detail="任务尚未产出最终视频，无法重试发布")
+    if publication.status != "failed":
+        raise HTTPException(status_code=409, detail="只有发布失败的任务可以重新排入发布队列")
+
+    publication.status = "queued"
+    publication.error_message = None
+    publication.youtube_video_id = None
+    publication.youtube_video_url = None
+    publication.updated_at = datetime.utcnow()
+    db.add(publication)
+    db.commit()
+    db.refresh(publication)
+    append_event(
+        db,
+        job,
+        "youtube_queued",
+        f"已重新排入 YouTube 发布队列，将再次上传到频道 {publication.youtube_account.channel_title if publication.youtube_account else ''}。",
+    )
+    return RetryResponse(job_id=job.id, message="已重新加入 YouTube 发布队列")
 
 
 @router.delete("/{job_id}", response_model=DeleteResponse)
@@ -366,7 +516,7 @@ def request_youtube_publish(job_id: int, payload: YoutubePublishRequest, db: Ses
         db,
         job,
         "youtube_queued",
-        f"已排入 YouTube 發布佇列，將上傳到頻道 {account.channel_title}。",
+        f"已排入 YouTube 发布队列，将上传到频道 {account.channel_title}。",
         payload={
             "youtube_account_id": account.id,
             "channel_title": account.channel_title,
@@ -377,7 +527,7 @@ def request_youtube_publish(job_id: int, payload: YoutubePublishRequest, db: Ses
     )
     return YoutubePublishResponse(
         job_id=job.id,
-        message="已排入 YouTube 發布佇列。",
+        message="已排入 YouTube 发布队列。",
         enabled=True,
         publication=_serialize_youtube_publication(job.youtube_publication),
     )

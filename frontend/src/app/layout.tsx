@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 
 import "@/app/globals.css";
+import "@/styles/create.css";
+import "@/styles/settings.css";
 
 export const metadata: Metadata = {
   title: "LoFi 视频工作台",

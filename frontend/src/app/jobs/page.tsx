@@ -12,7 +12,7 @@ export default function JobsPage() {
           新建任务
         </Link>
       }
-      subtitle="集中查看进度、发布状态与最近更新时间。"
+      showPageHeader={false}
       title="任务中心"
     >
       <JobsBoard />

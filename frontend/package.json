@@ -3,7 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "clean": "node scripts/reset-next-cache.mjs",
+    "predev": "node scripts/reset-next-cache.mjs",
     "dev": "next dev",
+    "predev:3021": "node scripts/reset-next-cache.mjs",
+    "dev:3021": "next dev --hostname 127.0.0.1 --port 3021",
+    "prebuild": "node scripts/reset-next-cache.mjs",
     "build": "next build",
     "start": "next start"
   },

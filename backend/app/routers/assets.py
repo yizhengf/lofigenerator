@@ -43,7 +43,7 @@ def list_assets(asset_type: Optional[str] = Query(default=None), db: Session = D
 def get_asset(asset_id: int, db: Session = Depends(get_db)):
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if asset is None:
-        raise HTTPException(status_code=404, detail="找不到檔案")
+        raise HTTPException(status_code=404, detail="找不到文件")
     return serialize_asset(asset)
 
 
@@ -51,7 +51,7 @@ def get_asset(asset_id: int, db: Session = Depends(get_db)):
 def download_asset(asset_id: int, db: Session = Depends(get_db)):
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if asset is None:
-        raise HTTPException(status_code=404, detail="找不到檔案")
+        raise HTTPException(status_code=404, detail="找不到文件")
     return FileResponse(
         asset.file_path,
         filename=asset.original_name,

@@ -1,0 +1,87 @@
+.integration-panel,
+.integration-inline-card,
+.fal-card {
+  display: grid;
+  gap: 16px;
+}
+
+.integration-panel-compact,
+.fal-card-compact {
+  padding: 20px;
+}
+
+.integration-status-row,
+.fal-status-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.integration-status-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.fal-status-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.integration-status-copy,
+.integration-status-token,
+.fal-status-tile {
+  display: grid;
+  gap: 6px;
+}
+
+.integration-status-copy span,
+.integration-status-token span,
+.fal-status-tile span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.integration-status-copy strong,
+.integration-status-token strong,
+.fal-status-tile strong {
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.integration-status-copy p,
+.fal-status-tile p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.fal-status-tile {
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.68);
+}
+
+.integration-inline-form {
+  align-items: end;
+}
+
+.integration-actions,
+.fal-card-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+@media (max-width: 1180px) {
+  .integration-status-row,
+  .fal-status-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 780px) {
+  .integration-actions,
+  .fal-card-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

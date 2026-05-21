@@ -43,6 +43,27 @@ class VideoModelRead(BaseModel):
     pricing_label: str
 
 
+class ProviderCredentialStatusRead(BaseModel):
+    configured: bool = False
+    masked_value: Optional[str] = None
+    source: str = "missing"
+
+
+class IntegrationSettingsRead(BaseModel):
+    fal: ProviderCredentialStatusRead
+
+
+class FalKeyUpdateRequest(BaseModel):
+    api_key: str = Field(default="", max_length=512)
+
+
+class FalKeyUpdateResponse(BaseModel):
+    configured: bool = False
+    masked_value: Optional[str] = None
+    source: str = "missing"
+    message: str
+
+
 class YouTubeAccountRead(BaseModel):
     id: int
     channel_id: str
@@ -76,6 +97,25 @@ class YouTubePublicationRead(BaseModel):
     error_message: Optional[str] = None
     published_at: Optional[datetime] = None
     updated_at: datetime
+
+
+class JobStateRead(BaseModel):
+    run_status: str
+    run_label: str
+    run_step: str
+    publish_status: str
+    publish_label: str
+    latest_error: Optional[str] = None
+    has_output: bool = False
+    is_active: bool = False
+
+
+class JobActionsRead(BaseModel):
+    retry_generation: bool = False
+    rerun_finalize: bool = False
+    retry_publish: bool = False
+    publish_to_youtube: bool = False
+    delete: bool = False
 
 
 class YouTubeConnectStartResponse(BaseModel):
@@ -160,6 +200,8 @@ class JobRead(BaseModel):
     clip_asset: Optional[AssetRead] = None
     final_video_asset: Optional[AssetRead] = None
     youtube_publication: Optional[YouTubePublicationRead] = None
+    state: JobStateRead
+    actions: JobActionsRead
 
 
 class JobDetailRead(JobRead):

@@ -44,12 +44,12 @@ def _checksum(file_path: Path) -> str:
 def _relative_url(file_path: Path) -> str:
     if file_path.is_relative_to(settings.storage_dir):
         return "/media/" + str(file_path.relative_to(settings.storage_dir)).replace("\\", "/")
-    raise ValueError("檔案不在 storage 目錄內")
+    raise ValueError("文件不在 storage 目錄内")
 
 
 def save_upload(db: Session, upload_file: UploadFile, asset_type: str) -> Asset:
     if asset_type not in {"image", "audio", "video"}:
-        raise HTTPException(status_code=400, detail="不支援的檔案類型")
+        raise HTTPException(status_code=400, detail="不支援的文件类型")
 
     default_extension = {
         "image": ".png",

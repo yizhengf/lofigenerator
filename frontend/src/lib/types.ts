@@ -25,6 +25,16 @@ export type VideoModel = {
   pricing_label: string;
 };
 
+export type ProviderCredentialStatus = {
+  configured: boolean;
+  masked_value: string | null;
+  source: "database" | "environment" | "missing" | string;
+};
+
+export type IntegrationSettings = {
+  fal: ProviderCredentialStatus;
+};
+
 export type JobEvent = {
   id: number;
   level: "info" | "warning" | "error";
@@ -68,6 +78,25 @@ export type YouTubePublication = {
   updated_at: string;
 };
 
+export type JobState = {
+  run_status: string;
+  run_label: string;
+  run_step: string;
+  publish_status: string;
+  publish_label: string;
+  latest_error: string | null;
+  has_output: boolean;
+  is_active: boolean;
+};
+
+export type JobActions = {
+  retry_generation: boolean;
+  rerun_finalize: boolean;
+  retry_publish: boolean;
+  publish_to_youtube: boolean;
+  delete: boolean;
+};
+
 export type Job = {
   id: number;
   title: string;
@@ -93,6 +122,8 @@ export type Job = {
   clip_asset: Asset | null;
   final_video_asset: Asset | null;
   youtube_publication: YouTubePublication | null;
+  state: JobState;
+  actions: JobActions;
 };
 
 export type JobDetail = Job & {

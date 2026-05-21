@@ -120,6 +120,12 @@ def _extract_video_url(result: dict) -> Optional[str]:
     return None
 
 
+def _asset_file_exists(asset: Optional[Asset]) -> bool:
+    if asset is None or not asset.file_path:
+        return False
+    return Path(asset.file_path).exists()
+
+
 def process_job(job_id: int) -> None:
     db = SessionLocal()
     try:
@@ -131,13 +137,11 @@ def process_job(job_id: int) -> None:
             return
 
         job.status = "running"
-        job.stage = "preparing_audio"
-        job.started_at = datetime.utcnow()
+        job.started_at = job.started_at or datetime.utcnow()
         job.error_message = None
         db.add(job)
         db.commit()
         db.refresh(job)
-        append_event(db, job, "preparing_audio", "開始整理音訊片段與循環次數。")
 
         audio_links = sorted(job.audio_assets, key=lambda item: item.position)
         audio_assets = [link.asset for link in audio_links]
@@ -146,169 +150,208 @@ def process_job(job_id: int) -> None:
         model = get_video_model(job.video_model_key) if job.input_mode == "image_to_video" else None
 
         if not audio_assets:
-            raise RuntimeError("任務未綁定任何音訊檔案。")
+            raise RuntimeError("任务未绑定任何音频文件。")
         if image_asset is None:
-            raise RuntimeError("任務缺少圖片素材。")
+            raise RuntimeError("任务缺少图片素材。")
         if job.input_mode == "uploaded_video" and source_video_asset is None:
-            raise RuntimeError("任務缺少本地短片素材。")
+            raise RuntimeError("任务缺少本地短片素材。")
 
         job_dir = settings.work_dir / f"job_{job.id}"
         job_dir.mkdir(parents=True, exist_ok=True)
         output_dir = settings.generated_dir / f"job_{job.id}"
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        soundtrack_path = output_dir / "soundtrack.mp3"
-        concat_audio_segments(
-            [Path(asset.file_path) for asset in audio_assets],
-            loop_count=job.audio_loop_count,
-            output_path=soundtrack_path,
-        )
-        soundtrack_asset = register_generated_file(
-            db,
-            soundtrack_path,
-            asset_type="audio",
-            source_type="generated",
-            original_name="soundtrack.mp3",
-        )
-        job.soundtrack_asset_id = soundtrack_asset.id
-        job.target_duration_seconds = soundtrack_asset.duration_seconds
-        db.add(job)
-        db.commit()
-        db.refresh(job)
-        append_event(
-            db,
-            job,
-            "preparing_audio",
-            "音訊已完成拼接與循環。",
-            payload={
-                "loop_count": job.audio_loop_count,
-                "duration_seconds": soundtrack_asset.duration_seconds,
-            },
-        )
+        soundtrack_asset = job.soundtrack_asset if _asset_file_exists(job.soundtrack_asset) else None
+        if soundtrack_asset is None:
+            update_job_stage(db, job, "preparing_audio", status="running")
+            append_event(db, job, "preparing_audio", "开始整理音频片段与循环次数。")
+
+            soundtrack_path = output_dir / "soundtrack.mp3"
+            concat_audio_segments(
+                [Path(asset.file_path) for asset in audio_assets],
+                loop_count=job.audio_loop_count,
+                output_path=soundtrack_path,
+            )
+            soundtrack_asset = register_generated_file(
+                db,
+                soundtrack_path,
+                asset_type="audio",
+                source_type="generated",
+                original_name="soundtrack.mp3",
+            )
+            job.soundtrack_asset_id = soundtrack_asset.id
+            job.target_duration_seconds = soundtrack_asset.duration_seconds
+            db.add(job)
+            db.commit()
+            db.refresh(job)
+            append_event(
+                db,
+                job,
+                "preparing_audio",
+                "音频已完成拼接与循环。",
+                payload={
+                    "loop_count": job.audio_loop_count,
+                    "duration_seconds": soundtrack_asset.duration_seconds,
+                },
+            )
+        else:
+            soundtrack_path = Path(soundtrack_asset.file_path)
+            if not job.target_duration_seconds and soundtrack_asset.duration_seconds:
+                job.target_duration_seconds = soundtrack_asset.duration_seconds
+                db.add(job)
+                db.commit()
+                db.refresh(job)
+            append_event(
+                db,
+                job,
+                "preparing_audio",
+                "检测到已存在的拼接音频，本次恢复将直接复用。",
+                payload={"duration_seconds": soundtrack_asset.duration_seconds},
+            )
 
         clip_path = None
         if job.input_mode == "uploaded_video":
-            update_job_stage(db, job, "preparing_video_source", status="running")
-            append_event(
-                db,
-                job,
-                "preparing_video_source",
-                "使用者上傳的本地短片已進入整理流程，準備進行比例校正與 loop。",
-            )
-            clip_path = output_dir / "uploaded-source-clip.mp4"
-            normalize_video_to_aspect(Path(source_video_asset.file_path), job.aspect_ratio, clip_path)
-            clip_asset = register_generated_file(
-                db,
-                clip_path,
-                asset_type="video",
-                source_type="generated",
-                original_name="uploaded-source-clip.mp4",
-            )
-            job.clip_asset_id = clip_asset.id
-            job.clip_duration_seconds = clip_asset.duration_seconds
-            db.add(job)
-            db.commit()
-            db.refresh(job)
+            clip_asset = job.clip_asset if _asset_file_exists(job.clip_asset) else None
+            if clip_asset is None:
+                update_job_stage(db, job, "preparing_video_source", status="running")
+                append_event(
+                    db,
+                    job,
+                    "preparing_video_source",
+                    "用户上传的本地短片已进入整理流程，准备进行比例校正与 loop。",
+                )
+                clip_path = output_dir / "uploaded-source-clip.mp4"
+                normalize_video_to_aspect(Path(source_video_asset.file_path), job.aspect_ratio, clip_path)
+                clip_asset = register_generated_file(
+                    db,
+                    clip_path,
+                    asset_type="video",
+                    source_type="generated",
+                    original_name="uploaded-source-clip.mp4",
+                )
+                job.clip_asset_id = clip_asset.id
+                job.clip_duration_seconds = clip_asset.duration_seconds
+                db.add(job)
+                db.commit()
+                db.refresh(job)
+            else:
+                clip_path = Path(clip_asset.file_path)
+                if not job.clip_duration_seconds and clip_asset.duration_seconds:
+                    job.clip_duration_seconds = clip_asset.duration_seconds
+                    db.add(job)
+                    db.commit()
+                    db.refresh(job)
+                append_event(db, job, "preparing_video_source", "检测到已整理好的本地短片，本次恢复将直接复用。")
         else:
-            prepared_image_path = job_dir / "prepared-image.png"
-            normalize_image_to_aspect(Path(image_asset.file_path), job.aspect_ratio, prepared_image_path)
-            image_data_uri = file_to_data_uri(prepared_image_path, "image/png")
+            clip_asset = job.clip_asset if _asset_file_exists(job.clip_asset) else None
+            if clip_asset is None:
+                prepared_image_path = job_dir / "prepared-image.png"
+                normalize_image_to_aspect(Path(image_asset.file_path), job.aspect_ratio, prepared_image_path)
+                image_data_uri = file_to_data_uri(prepared_image_path, "image/png")
 
-            fal = FalClient()
-            update_job_stage(db, job, "submitting_video_generation", status="running")
-            append_event(
-                db,
-                job,
-                "submitting_video_generation",
-                f"提交 fal.ai 影片生成請求：{model.label}",
-                payload={"endpoint_id": model.endpoint_id},
-            )
-            submit_result = fal.submit(
-                model.endpoint_id,
-                model.build_payload(
-                    image_data_uri=image_data_uri,
-                    prompt=job.prompt,
-                    aspect_ratio=job.aspect_ratio,
-                ),
-            )
+                fal = FalClient()
+                update_job_stage(db, job, "submitting_video_generation", status="running")
+                append_event(
+                    db,
+                    job,
+                    "submitting_video_generation",
+                    f"提交 fal.ai 视频生成请求：{model.label}",
+                    payload={"endpoint_id": model.endpoint_id},
+                )
+                submit_result = fal.submit(
+                    model.endpoint_id,
+                    model.build_payload(
+                        image_data_uri=image_data_uri,
+                        prompt=job.prompt,
+                        aspect_ratio=job.aspect_ratio,
+                    ),
+                )
 
-            job.provider = model.provider
-            job.provider_request_id = submit_result.get("request_id") or submit_result.get("requestId")
-            job.provider_status_url = submit_result.get("status_url")
-            job.provider_response_url = submit_result.get("response_url")
-            db.add(job)
-            db.commit()
-            db.refresh(job)
+                job.provider = model.provider
+                job.provider_request_id = submit_result.get("request_id") or submit_result.get("requestId")
+                job.provider_status_url = submit_result.get("status_url")
+                job.provider_response_url = submit_result.get("response_url")
+                db.add(job)
+                db.commit()
+                db.refresh(job)
 
-            if not job.provider_status_url:
-                raise RuntimeError("fal.ai 未回傳 status_url，無法追蹤任務。")
+                if not job.provider_status_url:
+                    raise RuntimeError("fal.ai 未返回 status_url，无法跟踪任务。")
 
-            update_job_stage(db, job, "waiting_video_generation", status="running")
-            append_event(db, job, "waiting_video_generation", "等待 fal.ai 產出短影片片段。")
+                update_job_stage(db, job, "waiting_video_generation", status="running")
+                append_event(db, job, "waiting_video_generation", "等待 fal.ai 产出短视频片段。")
 
-            started_polling = time.time()
-            last_status = ""
-            result_payload = None
-            while True:
-                status_payload = fal.get_status(job.provider_status_url)
-                current_status = status_payload.get("status", "").upper()
+                started_polling = time.time()
+                last_status = ""
+                result_payload = None
+                while True:
+                    status_payload = fal.get_status(job.provider_status_url)
+                    current_status = status_payload.get("status", "").upper()
 
-                if current_status != last_status and current_status:
-                    append_event(
-                        db,
-                        job,
-                        "waiting_video_generation",
-                        f"fal.ai 狀態更新：{current_status}",
-                    )
-                    last_status = current_status
+                    if current_status != last_status and current_status:
+                        append_event(
+                            db,
+                            job,
+                            "waiting_video_generation",
+                            f"fal.ai 状态更新：{current_status}",
+                        )
+                        last_status = current_status
 
-                if current_status == "COMPLETED":
-                    response_url = job.provider_response_url or status_payload.get("response_url")
-                    if not response_url:
-                        raise RuntimeError("fal.ai 任務完成，但沒有 response_url。")
-                    result_payload = fal.get_result(response_url)
-                    break
+                    if current_status == "COMPLETED":
+                        response_url = job.provider_response_url or status_payload.get("response_url")
+                        if not response_url:
+                            raise RuntimeError("fal.ai 任务完成，但没有 response_url。")
+                        result_payload = fal.get_result(response_url)
+                        break
 
-                if current_status in {"FAILED", "ERROR", "CANCELLED"}:
-                    raise RuntimeError(f"fal.ai 任務失敗：{status_payload}")
+                    if current_status in {"FAILED", "ERROR", "CANCELLED"}:
+                        raise RuntimeError(f"fal.ai 任务失败：{status_payload}")
 
-                if time.time() - started_polling > settings.max_fal_wait_seconds:
-                    raise RuntimeError("等待 fal.ai 任務逾時。")
+                    if time.time() - started_polling > settings.max_fal_wait_seconds:
+                        raise RuntimeError("等待 fal.ai 任务超时。")
 
-                time.sleep(settings.fal_poll_interval_seconds)
+                    time.sleep(settings.fal_poll_interval_seconds)
 
-            video_url = _extract_video_url(result_payload)
-            if not video_url:
-                raise RuntimeError(f"找不到生成影片網址：{result_payload}")
+                video_url = _extract_video_url(result_payload)
+                if not video_url:
+                    raise RuntimeError(f"找不到生成视频网址：{result_payload}")
 
-            update_job_stage(db, job, "downloading_generated_clip", status="running")
-            append_event(db, job, "downloading_generated_clip", "下載 fal.ai 產出的短影片。")
+                update_job_stage(db, job, "downloading_generated_clip", status="running")
+                append_event(db, job, "downloading_generated_clip", "下载 fal.ai 产出的短视频。")
 
-            clip_path = output_dir / "generated-clip.mp4"
-            download_file(video_url, clip_path)
-            clip_asset = register_generated_file(
-                db,
-                clip_path,
-                asset_type="video",
-                source_type="generated",
-                original_name="generated-clip.mp4",
-            )
-            job.clip_asset_id = clip_asset.id
-            job.clip_duration_seconds = clip_asset.duration_seconds
-            db.add(job)
-            db.commit()
-            db.refresh(job)
+                clip_path = output_dir / "generated-clip.mp4"
+                download_file(video_url, clip_path)
+                clip_asset = register_generated_file(
+                    db,
+                    clip_path,
+                    asset_type="video",
+                    source_type="generated",
+                    original_name="generated-clip.mp4",
+                )
+                job.clip_asset_id = clip_asset.id
+                job.clip_duration_seconds = clip_asset.duration_seconds
+                db.add(job)
+                db.commit()
+                db.refresh(job)
+            else:
+                clip_path = Path(clip_asset.file_path)
+                if not job.clip_duration_seconds and clip_asset.duration_seconds:
+                    job.clip_duration_seconds = clip_asset.duration_seconds
+                    db.add(job)
+                    db.commit()
+                    db.refresh(job)
+                append_event(db, job, "downloading_generated_clip", "检测到已生成的视频片段，本次恢复将直接复用。")
+
+        if clip_path is None:
+            raise RuntimeError("缺少可供延展的短视频來源。")
 
         update_job_stage(db, job, "merging_audio_video", status="running")
         append_event(
             db,
             job,
             "merging_audio_video",
-            "將短影片循環到音訊長度並輸出最終影片。",
+            "将短视频循环到音频长度并输出最终视频。",
         )
-
-        if clip_path is None:
-            raise RuntimeError("缺少可供延展的短影片來源。")
 
         final_video_path = output_dir / "final-video.mp4"
         merge_looped_video_and_audio(clip_path, soundtrack_path, final_video_path)
@@ -327,13 +370,13 @@ def process_job(job_id: int) -> None:
         db.add(job)
         db.commit()
         db.refresh(job)
-        append_event(db, job, "completed", "任務完成，最終影片已可下載。")
+        append_event(db, job, "completed", "任务完成，最终视频已可下载。")
     except Exception as exc:  # noqa: BLE001
         logger.exception("Job %s failed", job_id)
         job = db.query(GenerationJob).filter(GenerationJob.id == job_id).first()
         if job is not None:
             update_job_stage(db, job, job.stage or "failed", status="failed", error_message=str(exc))
-            append_event(db, job, "failed", f"任務失敗：{exc}", level="error")
+            append_event(db, job, "failed", f"任务失败：{exc}", level="error")
     finally:
         db.close()
 
@@ -354,11 +397,11 @@ def process_youtube_publication(publication_id: int) -> None:
         if account is None:
             account = db.query(YouTubeAccount).first()
         if job is None:
-            raise RuntimeError("找不到對應的影片任務。")
+            raise RuntimeError("找不到对应的视频任务。")
         if account is None:
-            raise RuntimeError("尚未綁定 YouTube 頻道。")
+            raise RuntimeError("尚未绑定 YouTube 频道。")
         if publication.status != "processing" and job.final_video_asset is None:
-            raise RuntimeError("任務尚未產出最終影片，無法發布。")
+            raise RuntimeError("任务尚未产出最终视频，无法发布。")
 
         if publication.status == "processing":
             access_token = ensure_valid_access_token(db, account)

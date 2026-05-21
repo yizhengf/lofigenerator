@@ -34,7 +34,7 @@ VIDEO_MODELS: Dict[str, VideoModel] = {
         label="Wan 2.2 5B",
         provider="fal",
         endpoint_id="fal-ai/wan/v2.2-5b/image-to-video",
-        description="fal.ai 的 5 秒級圖片轉影片模型，適合 LoFi 循環片段。",
+        description="fal.ai 的 5 秒级图片转视频模型，适合 LoFi 循环片段。",
         estimated_clip_seconds=5.0,
         supported_aspect_ratios=["16:9", "9:16", "1:1"],
         estimated_cost_usd=0.15,
@@ -45,7 +45,7 @@ VIDEO_MODELS: Dict[str, VideoModel] = {
         label="Wan Pro",
         provider="fal",
         endpoint_id="fal-ai/wan-pro/image-to-video",
-        description="較高品質的圖片轉影片模型，適合需要更多運鏡細節的場景。",
+        description="較高品質的图片转视频模型，适合需要更多運鏡細節的場景。",
         estimated_clip_seconds=5.0,
         supported_aspect_ratios=["16:9", "9:16", "1:1"],
         estimated_cost_usd=0.80,
@@ -120,5 +120,5 @@ def list_video_models() -> List[VideoModel]:
 def get_video_model(key: str) -> VideoModel:
     model = VIDEO_MODELS.get(key)
     if model is None:
-        raise KeyError(f"找不到影片模型：{key}")
+        raise KeyError(f"找不到视频模型：{key}")
     return model

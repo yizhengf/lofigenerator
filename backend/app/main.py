@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.database import Base, engine
-from app.routers import assets, jobs, uploads, video_models, youtube
+from app.routers import assets, jobs, settings as settings_router, uploads, video_models, youtube
 from app.services.job_runner import JobWorker, recover_interrupted_jobs
 from app.services.storage import ensure_storage_dirs
 
@@ -126,6 +126,7 @@ app.mount("/media", StaticFiles(directory=settings.storage_dir), name="media")
 app.include_router(uploads.router)
 app.include_router(assets.router)
 app.include_router(video_models.router)
+app.include_router(settings_router.router)
 app.include_router(jobs.router)
 app.include_router(youtube.router)
 
@@ -133,7 +134,7 @@ app.include_router(youtube.router)
 @app.get("/")
 def root():
     return {
-        "message": "LoFi 影片工作台 API",
+        "message": "LoFi 视频工作台 API",
         "docs": "/docs",
     }
 

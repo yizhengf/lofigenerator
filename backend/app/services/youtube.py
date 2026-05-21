@@ -75,20 +75,20 @@ def parse_state_token(state: str) -> dict[str, Any]:
     try:
         encoded, signature = state.split(".", 1)
     except ValueError as exc:
-        raise YouTubeApiError("OAuth state 格式不正確。") from exc
+        raise YouTubeApiError("OAuth state 格式不正确。") from exc
 
     if not hmac.compare_digest(signature, _sign_value(encoded)):
-        raise YouTubeApiError("OAuth state 驗證失敗。")
+        raise YouTubeApiError("OAuth state 驗證失败。")
 
     payload = json.loads(_urlsafe_b64decode(encoded).decode("utf-8"))
     if int(time.time()) - int(payload.get("ts", 0)) > 900:
-        raise YouTubeApiError("OAuth state 已逾時，請重新綁定。")
+        raise YouTubeApiError("OAuth state 已超时，请重新绑定。")
     return payload
 
 
 def build_authorize_url(redirect_to: str) -> str:
     if not youtube_is_configured():
-        raise YouTubeApiError("尚未設定 YouTube OAuth 憑證。")
+        raise YouTubeApiError("尚未设置 YouTube OAuth 凭证。")
 
     query = urlencode(
         {
@@ -110,7 +110,7 @@ def _token_request(data: dict[str, str]) -> dict[str, Any]:
         response = httpx.post(GOOGLE_TOKEN_URL, data=data, timeout=30.0)
         response.raise_for_status()
     except httpx.HTTPError as exc:
-        raise YouTubeApiError(f"向 Google 交換 token 失敗：{exc}") from exc
+        raise YouTubeApiError(f"向 Google 交換 token 失败：{exc}") from exc
     return response.json()
 
 
@@ -128,7 +128,7 @@ def exchange_code_for_tokens(code: str) -> dict[str, Any]:
 
 def refresh_access_token(account: YouTubeAccount) -> dict[str, Any]:
     if not account.refresh_token:
-        raise YouTubeApiError("目前帳號缺少 refresh token，請重新綁定 YouTube。")
+        raise YouTubeApiError("当前账号缺少 refresh token，请重新绑定 YouTube。")
 
     return _token_request(
         {
@@ -148,9 +148,9 @@ def _api_request(method: str, url: str, access_token: str, **kwargs: Any) -> dic
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         detail = exc.response.text
-        raise YouTubeApiError(f"YouTube API 請求失敗：{detail}") from exc
+        raise YouTubeApiError(f"YouTube API 请求失败：{detail}") from exc
     except httpx.HTTPError as exc:
-        raise YouTubeApiError(f"YouTube API 連線失敗：{exc}") from exc
+        raise YouTubeApiError(f"YouTube API 连接失败：{exc}") from exc
 
     if response.content:
         return response.json()
@@ -175,7 +175,7 @@ def fetch_channel_infos(access_token: str) -> list[dict[str, Any]]:
     )
     items = payload.get("items", [])
     if not items:
-        raise YouTubeApiError("目前 Google 帳號下找不到可用的 YouTube 頻道。")
+        raise YouTubeApiError("当前 Google 账号下找不到可用的 YouTube 频道。")
     channels = []
     for item in items:
         snippet = item.get("snippet", {})
@@ -188,7 +188,7 @@ def fetch_channel_infos(access_token: str) -> list[dict[str, Any]]:
         channels.append(
             {
                 "channel_id": item.get("id"),
-                "channel_title": snippet.get("title") or "未命名頻道",
+                "channel_title": snippet.get("title") or "未命名频道",
                 "channel_handle": snippet.get("customUrl"),
                 "thumbnail_url": thumbnail_url,
             }
@@ -332,7 +332,7 @@ def _start_resumable_upload(access_token: str, metadata: dict[str, Any], video_p
                 raise YouTubeApiError("YouTube 没有返回 resumable upload 的 Location。")
             return upload_url
         except httpx.HTTPStatusError as exc:
-            raise YouTubeApiError(f"建立 YouTube 上传任务失败：{exc.response.text}") from exc
+            raise YouTubeApiError(f"创建 YouTube 上传任务失败：{exc.response.text}") from exc
         except (httpx.HTTPError, YouTubeApiError) as exc:
             last_error = exc
             if attempt >= UPLOAD_RETRY_LIMIT:
@@ -459,7 +459,7 @@ def upload_video(
     payload = _upload_video_in_chunks(upload_url, access_token, video_path, mime_type)
     video_id = payload.get("id")
     if not video_id:
-        raise YouTubeApiError(f"YouTube 上傳成功，但回應缺少影片 ID：{payload}")
+        raise YouTubeApiError(f"YouTube 上传成功，但响应缺少视频 ID：{payload}")
 
     result = {
         "video_id": video_id,

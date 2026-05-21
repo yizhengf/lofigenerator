@@ -30,6 +30,16 @@ class Asset(Base):
     created_at = Column(DateTime, nullable=False, default=utcnow)
 
 
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    setting_key = Column(String(128), nullable=False, unique=True, index=True)
+    setting_value = Column(Text, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+    updated_at = Column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+
 class JobAudioAsset(Base):
     __tablename__ = "job_audio_assets"
 

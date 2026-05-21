@@ -8,8 +8,6 @@ import { JobDetail } from "@/lib/types";
 import { AppFrame } from "@/components/AppFrame";
 import { JobInspector } from "@/components/JobInspector";
 
-const TERMINAL_STATUSES = new Set(["completed", "failed"]);
-
 type JobDetailPageProps = {
   params: {
     id: string;
@@ -44,7 +42,7 @@ export default function JobDetailPage({ params }: JobDetailPageProps) {
     loadJob(true).catch(() => undefined);
   }, [jobId]);
 
-  const shouldPoll = job ? !TERMINAL_STATUSES.has(job.status) : true;
+  const shouldPoll = job ? job.state.is_active : true;
 
   useEffect(() => {
     if (!shouldPoll) {
@@ -77,7 +75,7 @@ export default function JobDetailPage({ params }: JobDetailPageProps) {
           </Link>
         </>
       }
-      subtitle="预览结果、下载成片并管理发布。"
+      subtitle="管理任务流程、恢复动作与发布状态。"
       title={job?.title || "读取中"}
     >
       {error ? <div className="banner-error">{error}</div> : null}

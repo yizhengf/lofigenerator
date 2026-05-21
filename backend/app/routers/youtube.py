@@ -58,7 +58,7 @@ def connect_youtube_channel(
     redirect_to: Optional[str] = Query(default=None),
 ):
     if not youtube_is_configured():
-        raise HTTPException(status_code=400, detail="尚未設定 YouTube OAuth 憑證")
+        raise HTTPException(status_code=400, detail="尚未设置 YouTube OAuth 凭证")
 
     target = redirect_to or f"{settings.frontend_app_url.rstrip('/')}/youtube"
     try:
@@ -80,9 +80,9 @@ def youtube_oauth_callback(
 
     try:
         if error:
-            raise YouTubeApiError(f"Google OAuth 回傳錯誤：{error}")
+            raise YouTubeApiError(f"Google OAuth 返回错误：{error}")
         if not code or not state:
-            raise YouTubeApiError("缺少 OAuth 授權回應參數。")
+            raise YouTubeApiError("缺少 OAuth 授权响应参数。")
 
         state_payload = parse_state_token(state)
         redirect_base = state_payload.get("redirect_to") or redirect_base

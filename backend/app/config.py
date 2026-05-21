@@ -59,7 +59,7 @@ def get_settings() -> Settings:
     database_url = os.getenv("DATABASE_URL", f"sqlite:///{database_path}")
 
     return Settings(
-        app_name="LoFi 影片工作台 API",
+        app_name="LoFi 视频工作台 API",
         api_v1_prefix="/api/v1",
         backend_dir=backend_dir,
         storage_dir=storage_dir,
